@@ -7,6 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.16.0] - 2026-12-01
+
+### Added
+
+- `encrata phone whatsapp <number>`: is the number on WhatsApp, and if so its
+  account type (personal or business), about text, linked devices, profile
+  photo status and, for a business, its public business profile (categories,
+  email, address, opening hours). An empty About reads "Not available", since
+  WhatsApp shares it only when the person's About privacy is "Everyone".
+  `--fail-on-finding` exits 2 when the number is not on WhatsApp; `--out` and
+  `--json` work as on the other phone lookups. 2 credits per number WhatsApp
+  answers; a repeat within 24 hours, or a number WhatsApp did not answer, is
+  free. Needs the cli service's `whatsapp` namespace (`POST /api/cli/whatsapp`).
+
+### Fixed
+
+- `encrata phone voip` help and README said 1 credit; a VoIP check costs 2, and
+  an invalid or undetermined number is free.
+
 ## [0.15.0] - 2026-11-26
 
 ### Added
