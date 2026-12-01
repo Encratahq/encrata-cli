@@ -98,3 +98,17 @@ func TestPhoneSearchAndVoipRequests(t *testing.T) {
 		t.Fatalf("voip request = %s %v", path, body)
 	}
 }
+
+func TestPhoneWhatsAppRequest(t *testing.T) {
+	var path string
+	var body map[string]interface{}
+	c := phoneServer(t, &path, &body)
+
+	if _, err := c.PhoneWhatsApp(context.Background(), "+14155552671"); err != nil {
+		t.Fatal(err)
+	}
+	// WhatsApp is its own CLI namespace, not a phone/<op> sub-path.
+	if path != "/api/cli/whatsapp" || body["phone"] != "+14155552671" || len(body) != 1 {
+		t.Fatalf("whatsapp request = %s %v", path, body)
+	}
+}

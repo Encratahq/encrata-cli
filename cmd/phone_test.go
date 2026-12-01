@@ -34,6 +34,11 @@ func (f *phoneFake) PhoneVoip(_ context.Context, phone, mode string) (json.RawMe
 	return json.RawMessage(f.result), nil
 }
 
+func (f *phoneFake) PhoneWhatsApp(_ context.Context, phone string) (json.RawMessage, error) {
+	f.op, f.phone = "whatsapp", phone
+	return json.RawMessage(f.result), nil
+}
+
 // newPhoneTestCmd wraps a phone subcommand with its flags reset to their
 // defaults, so one test's flag values never leak into the next.
 func newPhoneTestCmd(t *testing.T, base *cobra.Command, flags map[string]string) *cobra.Command {
@@ -151,6 +156,68 @@ func TestPhoneFailOnFinding(t *testing.T) {
 			if got := errors.Is(err, errBreachDetected); got != want {
 				t.Errorf("%s (--fail-on-finding=%v): finding exit = %v, want %v (err %v)", tc.name, flag, got, want, err)
 			}
+		}
+	}
+}
+
+func TestPhoneWhatsAppNormalizesAndRoutes(t *testing.T) {
+	f := &phoneFake{result: `{"phone":"+14155552671","on_whatsapp":true,"is_business":true,"business_name":"Acme","picture":{"status":"hidden"},"business_profile":{"categories":["Retail"],"hours":[{"day":"MONDAY","mode":"specific_hours","open_time":"09:00","close_time":"17:00"},{"day":"sunday","mode":"closed"}]},"credits":2}`}
+	defer withFake(t, f)()
+	c := newPhoneTestCmd(t, phoneWhatsAppCmd, nil)
+	if err := c.RunE(c, []string{"+1 (415) 555-2671"}); err != nil {
+		t.Fatal(err)
+	}
+	if f.op != "whatsapp" || f.phone != "+14155552671" {
+		t.Fatalf("called %q with %q", f.op, f.phone)
+	}
+
+	f.op = ""
+	c = newPhoneTestCmd(t, phoneWhatsAppCmd, nil)
+	if err := c.RunE(c, []string{"4155552671"}); err == nil {
+		t.Fatal("expected a format error for a number without a country code")
+	}
+	if f.op != "" {
+		t.Fatal("no request may be sent for an invalid number")
+	}
+}
+
+func TestPhoneWhatsAppFailOnFinding(t *testing.T) {
+	cases := []struct {
+		name    string
+		result  string
+		finding bool
+	}{
+		{"on whatsapp", `{"on_whatsapp":true}`, false},
+		{"not on whatsapp", `{"on_whatsapp":false}`, true},
+	}
+	for _, tc := range cases {
+		for _, flag := range []bool{false, true} {
+			f := &phoneFake{result: tc.result}
+			restore := withFake(t, f)
+			flags := map[string]string{}
+			if flag {
+				flags["fail-on-finding"] = "true"
+			}
+			c := newPhoneTestCmd(t, phoneWhatsAppCmd, flags)
+			err := c.RunE(c, []string{"+14155552671"})
+			restore()
+			want := flag && tc.finding
+			if got := errors.Is(err, errBreachDetected); got != want {
+				t.Errorf("%s (--fail-on-finding=%v): finding exit = %v, want %v (err %v)", tc.name, flag, got, want, err)
+			}
+		}
+	}
+}
+
+func TestWhatsAppBusinessHour(t *testing.T) {
+	cases := map[string]map[string]interface{}{
+		"Mon 09:00-17:00": {"day": "MONDAY", "mode": "specific_hours", "open_time": "09:00", "close_time": "17:00"},
+		"Sun closed":      {"day": "sunday", "mode": "closed"},
+		"Tue open 24h":    {"day": "tue", "mode": "open_24h"},
+	}
+	for want, in := range cases {
+		if got := whatsAppBusinessHour(in); got != want {
+			t.Errorf("whatsAppBusinessHour(%v) = %q, want %q", in, got, want)
 		}
 	}
 }

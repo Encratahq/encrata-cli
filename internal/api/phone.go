@@ -104,3 +104,15 @@ func (c *Client) PhoneVoip(ctx context.Context, phone, mode string) (json.RawMes
 	}
 	return unwrapResult(data), nil
 }
+
+// PhoneWhatsApp checks whether a number has a WhatsApp account and, when it
+// does, returns its about text, profile photo status and business profile.
+// WhatsApp is its own CLI namespace with one route, not a phone/<op> sub-path:
+// POST /api/cli/whatsapp {"phone": "+1..."}
+func (c *Client) PhoneWhatsApp(ctx context.Context, phone string) (json.RawMessage, error) {
+	data, err := c.post(ctx, "/api/cli/whatsapp", map[string]string{"phone": phone})
+	if err != nil {
+		return nil, err
+	}
+	return unwrapResult(data), nil
+}
