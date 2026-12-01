@@ -84,6 +84,7 @@ type PhoneAPI interface {
 	PhoneSearch(ctx context.Context, phone string, include []string) (json.RawMessage, error)
 	PhoneLookup(ctx context.Context, feature, phone string) (json.RawMessage, error)
 	PhoneVoip(ctx context.Context, phone, mode string) (json.RawMessage, error)
+	PhoneWhatsApp(ctx context.Context, phone string) (json.RawMessage, error)
 }
 
 // BulkJobAPI covers generic bulk-job management.

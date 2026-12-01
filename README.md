@@ -623,19 +623,27 @@ encrata phone identity +14155552671
 # VoIP line check; --current also resolves number portability
 encrata phone voip +14155552671 --current
 
+# On WhatsApp? Account type, about, linked devices, profile photo, business profile
+encrata phone whatsapp +14155552671
+
 # CI gate: exit 2 when the number is suspicious/high risk, breached, or VoIP
 encrata phone risk +14155552671 --fail-on-finding
 ```
+
+`phone whatsapp` shows About only when the person's About privacy is set to
+"Everyone"; otherwise it reads "Not available". A profile photo link, when
+shown, expires.
 
 | Flag | Description |
 | ---- | ----------- |
 | `--include` | `search` only: limit the report to `format`, `country`, `carrier`, `line_type`, `messaging`, `validation`, `registration`, `risk`, `breaches` |
 | `--current` | `voip` only: resolve portability (today's carrier and line type) |
-| `--fail-on-finding` | `risk`, `breaches`, `voip`: exit with code 2 when the number is flagged |
+| `--fail-on-finding` | `risk`, `breaches`, `voip`: exit with code 2 when the number is flagged. `whatsapp`: exit 2 when the number is not on WhatsApp |
 | `--out` | Write the full JSON result to a file |
 | `--json` | Print raw JSON output |
 
-Targets `POST /api/cli/phone/{search,validity,risk,breaches,identity,voip}`.
+Targets `POST /api/cli/phone/{search,validity,risk,breaches,identity,voip}` and
+`POST /api/cli/whatsapp`.
 
 ---
 
@@ -995,8 +1003,10 @@ de-duplicated, and invalid or failed checks are not charged.
 | `jobs --type breaches` | 1 credit per successful unique email |
 | `malware url` / `file` / `image` | 1 credit per scan |
 | `malware qr` / `barcode` | 1 credit per decoded code in the image |
-| `phone search` / `voip` | 1 credit per lookup |
+| `phone search` | 1 credit per lookup |
 | `phone validity` / `risk` / `breaches` / `identity` | 1 credit per number; repeats within the billing window are free |
+| `phone voip` | 2 credits per number and mode; invalid or undetermined numbers and repeats within the billing window are free |
+| `phone whatsapp` | 2 credits per number WhatsApp answers; repeats within 24 hours and unanswered numbers are free |
 | `jobs watch` | Free — watching for finished jobs does not consume credits |
 | `lists` | Free — list management does not consume credits |
 | `keys` | Free — key management does not consume credits |

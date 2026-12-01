@@ -13,19 +13,21 @@ import (
 
 var phoneCmd = &cobra.Command{
 	Use:   "phone",
-	Short: "Phone number intelligence: validity, risk, breaches, owner identity, VoIP",
+	Short: "Phone number intelligence: validity, risk, breaches, owner identity, VoIP, WhatsApp",
 	Long: `Look up one phone number.
 
 Numbers must include the country code. Spaces, dashes, dots and parentheses
 are fine, and a leading 00 is read as +: "+1 (415) 555-2671" and
 "0014155552671" both become +14155552671.
 
-Each lookup costs 1 credit. validity, risk, breaches and identity are free when
-repeated for the same number within the billing window.
+search, validity, risk, breaches and identity cost 1 credit; voip and whatsapp
+cost 2. validity, risk, breaches, identity and voip are free when repeated for
+the same number within the billing window, and whatsapp within 24 hours.
 
 Exit codes: by default a lookup exits 0 whatever it finds. Pass
 --fail-on-finding on risk, breaches or voip to exit 2 when the number is
-suspicious or high risk, breached, or a VoIP line (3 = auth, 4 = credits).
+suspicious or high risk, breached, or a VoIP line, and on whatsapp to exit 2
+when the number is not on WhatsApp (3 = auth, 4 = credits).
 
 Examples:
   encrata phone search +14155552671
@@ -33,7 +35,8 @@ Examples:
   encrata phone risk +14155552671 --fail-on-finding
   encrata phone breaches +14155552671
   encrata phone identity +14155552671
-  encrata phone voip +14155552671 --current`,
+  encrata phone voip +14155552671 --current
+  encrata phone whatsapp +14155552671`,
 }
 
 var phoneSearchCmd = &cobra.Command{
@@ -107,10 +110,13 @@ addresses, relatives and the sources they were found in.`,
 
 var phoneVoipCmd = &cobra.Command{
 	Use:   "voip [phone]",
-	Short: "Is the number a VoIP line, with carrier and portability (1 credit)",
+	Short: "Is the number a VoIP line, with carrier and portability (2 credits)",
 	Long: `Detect whether a number is a VoIP line. --current also resolves number
 portability, so the carrier and line type are today's rather than the
-original allocation.`,
+original allocation.
+
+Costs 2 credits. A number that is invalid, or whose line type cannot be
+determined (voip_status "unknown"), is free.`,
 	Example: `  encrata phone voip +14155552671
   encrata phone voip +14155552671 --current --fail-on-finding`,
 	Args: cobra.ExactArgs(1),
@@ -123,6 +129,34 @@ original allocation.`,
 			func(c api.API, ctx context.Context, phone string) (json.RawMessage, error) {
 				return c.PhoneVoip(ctx, phone, mode)
 			}, renderPhoneVoip, phoneVoipIsFinding)
+	},
+}
+
+var phoneWhatsAppCmd = &cobra.Command{
+	Use:   "whatsapp [phone]",
+	Short: "Is the number on WhatsApp: account type, about, profile photo, business profile (2 credits)",
+	Long: `Check whether a number has a WhatsApp account. When it does, shows whether
+it is a personal or business account, its about text, linked devices, profile
+photo status and, for a business, its public business profile (categories,
+email, address, opening hours).
+
+About is shown only when the person's About privacy is set to "Everyone";
+otherwise it reads "Not available". A photo link, when shown, expires.
+
+Costs 2 credits per number WhatsApp answers, on WhatsApp or not. Repeating the
+same number within 24 hours is free. A number WhatsApp did not answer (busy or
+unavailable) is never charged.
+
+--fail-on-finding exits 2 when the number is NOT on WhatsApp.`,
+	Example: `  encrata phone whatsapp +14155552671
+  encrata phone whatsapp "+91 98765 43210" --json
+  encrata phone whatsapp +14155552671 --fail-on-finding`,
+	Args: cobra.ExactArgs(1),
+	RunE: func(cmd *cobra.Command, args []string) error {
+		return runPhoneLookup(cmd, args[0], "WhatsApp", "Checking WhatsApp...",
+			func(c api.API, ctx context.Context, phone string) (json.RawMessage, error) {
+				return c.PhoneWhatsApp(ctx, phone)
+			}, renderPhoneWhatsApp, phoneNotOnWhatsAppIsFinding)
 	},
 }
 
@@ -139,7 +173,10 @@ func init() {
 	phoneVoipCmd.Flags().Bool("current", false, "Resolve number portability (today's carrier and line type)")
 	phoneVoipCmd.Flags().String("out", "", "Write the full JSON result to a file")
 
-	phoneCmd.AddCommand(phoneSearchCmd, phoneValidityCmd, phoneRiskCmd, phoneBreachesCmd, phoneIdentityCmd, phoneVoipCmd)
+	phoneWhatsAppCmd.Flags().Bool("fail-on-finding", false, "Exit with code 2 when the number is not on WhatsApp")
+	phoneWhatsAppCmd.Flags().String("out", "", "Write the full JSON result to a file")
+
+	phoneCmd.AddCommand(phoneSearchCmd, phoneValidityCmd, phoneRiskCmd, phoneBreachesCmd, phoneIdentityCmd, phoneVoipCmd, phoneWhatsAppCmd)
 }
 
 // phoneFeatureRunE builds the RunE of a {phone}-body sub-lookup.
@@ -218,6 +255,12 @@ func phoneBreachedIsFinding(r map[string]interface{}) bool {
 
 func phoneVoipIsFinding(r map[string]interface{}) bool {
 	return boolField(r, "is_voip") == "true"
+}
+
+// phoneNotOnWhatsAppIsFinding flags a number with no WhatsApp account, so a
+// script can gate on "reachable on WhatsApp".
+func phoneNotOnWhatsAppIsFinding(r map[string]interface{}) bool {
+	return boolField(r, "on_whatsapp") != "true"
 }
 
 // ── renderers ───────────────────────────────────────────────────────────────
@@ -421,4 +464,84 @@ func renderPhoneVoip(r map[string]interface{}) {
 		"Mode", field(r, "mode"),
 	)
 	fmt.Println()
+}
+
+// whatsAppPictureLabels names the profile photo statuses the lookup returns.
+var whatsAppPictureLabels = map[string]string{
+	"available": "Visible",
+	"hidden":    "Hidden by privacy settings",
+	"none":      "No photo",
+	"error":     "Couldn't load",
+	"skipped":   "Not checked",
+}
+
+func renderPhoneWhatsApp(r map[string]interface{}) {
+	if boolField(r, "on_whatsapp") != "true" {
+		printNonEmptyKV(
+			"Phone", field(r, "phone"),
+			"On WhatsApp", "no",
+			"Checked", field(r, "checked_at"),
+		)
+		fmt.Println()
+		return
+	}
+
+	account := "Personal"
+	if boolField(r, "is_business") == "true" {
+		account = "Business"
+	}
+	// WhatsApp only shares About when the user's About privacy is "Everyone",
+	// and the API omits it when empty: hidden and never-set look the same.
+	about := strings.TrimSpace(field(r, "about"))
+	if about == "" {
+		about = output.Dim.Sprint("Not available (hidden by privacy settings or not set)")
+	}
+	devices := field(r, "devices")
+	if devices == "0" {
+		devices = ""
+	}
+	photo := whatsAppPictureLabels[strings.ToLower(field(r, "picture.status"))]
+	printNonEmptyKV(
+		"Phone", field(r, "phone"),
+		"On WhatsApp", output.Success.Sprint("yes"),
+		"Account type", account,
+		"Business name", field(r, "business_name"),
+		"About", about,
+		"Linked devices", devices,
+		"Profile photo", photo,
+		"Photo link", field(r, "picture.url"),
+		"Photo link expires", field(r, "picture.url_expires_at"),
+		"Checked", field(r, "checked_at"),
+	)
+	fmt.Println()
+
+	hours := make([]string, 0)
+	for _, h := range firstArr(r, "business_profile.hours") {
+		if m, ok := h.(map[string]interface{}); ok {
+			hours = append(hours, whatsAppBusinessHour(m))
+		}
+	}
+	section("Business profile",
+		"Categories", listField(r, "business_profile.categories"),
+		"Email", field(r, "business_profile.email"),
+		"Address", field(r, "business_profile.address"),
+		"Hours", strings.Join(hours, ", "),
+		"Timezone", field(r, "business_profile.hours_timezone"),
+	)
+}
+
+// whatsAppBusinessHour formats one day of opening hours: "Mon 09:00-17:00",
+// "Tue open 24h", "Sun closed".
+func whatsAppBusinessHour(m map[string]interface{}) string {
+	day := strings.ToLower(getStr(m, "day"))
+	if len(day) > 3 {
+		day = day[:3]
+	}
+	if day != "" {
+		day = strings.ToUpper(day[:1]) + day[1:]
+	}
+	if open, closeAt := getStr(m, "open_time"), getStr(m, "close_time"); open != "" && closeAt != "" {
+		return day + " " + open + "-" + closeAt
+	}
+	return strings.TrimSpace(day + " " + strings.ToLower(strings.ReplaceAll(getStr(m, "mode"), "_", " ")))
 }
